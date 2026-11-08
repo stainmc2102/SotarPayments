@@ -27,9 +27,9 @@
 
 | | |
 |---|---|
-| 🏦 **Nạp ngân hàng (VietQR)** | Sinh mã QR chuyển khoản tự động, đối soát giao dịch qua SePay hoặc PayOS, cộng tiền tức thì. |
+| 🏦 **Nạp ngân hàng (VietQR)** | Tạo QR chuyển khoản cục bộ, đối soát qua SePay, PayOS hoặc ZaloPay; QR trên bản đồ không phụ thuộc dịch vụ tải ảnh bên ngoài. |
 | 💳 **Nạp thẻ cào** | Hỗ trợ Card2K, GachTheFast, Thesieure — có tính thuế theo mệnh giá, che số thẻ/seri nhạy cảm khi xác nhận. |
-| 🛍️ **Discord Auto Buy** | Bot Discord riêng bán vật phẩm bằng embed + nút bấm, log đơn hàng, feedback, audit log theo từng kênh. |
+| 🛍️ **Discord Auto Buy** | Bot bán vật phẩm bằng Discord Components V2, menu chọn và nút tương tác; hỗ trợ log đơn hàng, feedback và audit log theo từng kênh. |
 | 🔔 **Webhook giao dịch** | Gửi thông báo nạp bank/thẻ/thủ công về Discord theo thời gian thực, màu sắc tùy chỉnh từng loại giao dịch. |
 | 🏆 **Mốc nạp & bảng xếp hạng** | Quà mốc nạp cá nhân, mốc nạp toàn server (kèm boss bar), top nạp theo tuần/tháng/toàn thời gian. |
 | 🖥️ **Giao diện hiện đại** | Tự dùng Dialog UI trên Paper/Leaf mới, tự quay về GUI kho đồ + chat trên các bản cũ hơn. |
@@ -47,13 +47,13 @@
 mvn clean package
 
 # 2. Bỏ file .jar vào thư mục plugins/ của máy chủ Paper/Folia
-cp target/SotarPayments-1.4.3.jar /path/to/server/plugins/
+cp target/SotarPayments-1.4.4.jar /path/to/server/plugins/
 
 # 3. Khởi động máy chủ để plugin sinh file cấu hình mặc định
 #    (config.yml, database.yml, payments.yml, providers/*.yml, ...)
 
-# 4. Điền API key nhà cung cấp trong plugins/SotarPayments/providers/
-#    rồi tải lại
+# 4. Cấu hình provider trong plugins/SotarPayments/providers/
+#    gồm API key hoặc cookie cùng thông tin tài khoản nhận tiền, rồi tải lại
 /sotar-admin reload
 ```
 
@@ -70,7 +70,7 @@ cp target/SotarPayments-1.4.3.jar /path/to/server/plugins/
 | `/lichsunap` | Lịch sử nạp cá nhân |
 | `/mocnap <canhan\|server\|bossbar>` | Quà mốc nạp |
 | `/sotar-admin` (`/kp-admin`) | Bảng điều khiển quản trị: `gui`, `reload`, `status`, `napthucong`, `lichsunap`, `mocnap`, `reset`, `migrate-database` |
-| `/taokenhbanhang [publish\|reload\|status]` | Gửi/quản lý embed cửa hàng Discord Auto Buy |
+| `/taokenhbanhang [publish\|reload\|status]` | Gửi/quản lý cửa hàng Discord Components V2 |
 
 Danh sách quyền đầy đủ: [docs/commands.md](docs/commands.md)
 
@@ -88,7 +88,7 @@ cd -t
 mvn -B clean package
 ```
 
-File jar hoàn chỉnh (đã đóng gói thư viện) nằm tại `target/SotarPayments-1.4.3.jar`.
+File jar hoàn chỉnh (đã đóng gói thư viện) nằm tại `target/SotarPayments-1.4.4.jar`.
 
 ## 📚 Tài liệu
 

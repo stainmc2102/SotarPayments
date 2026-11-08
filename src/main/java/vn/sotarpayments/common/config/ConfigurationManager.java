@@ -28,6 +28,7 @@ public final class ConfigurationManager {
             new ConfigFile("milestones.yml", List.of("milestones", "server-milestones")),
             new ConfigFile("providers/payos.yml", List.of("payos")),
             new ConfigFile("providers/sepay.yml", List.of("sepay")),
+            new ConfigFile("providers/zalopay.yml", List.of("zalopay")),
             new ConfigFile("providers/card2k.yml", List.of("card2k")),
             new ConfigFile("providers/gachthefast.yml", List.of("gachthefast")),
             new ConfigFile("providers/thesieure.yml", List.of("thesieure"))

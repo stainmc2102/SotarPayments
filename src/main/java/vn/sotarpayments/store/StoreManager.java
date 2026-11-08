@@ -12,6 +12,16 @@ import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel;
 import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel;
+import net.dv8tion.jda.api.components.MessageTopLevelComponent;
+import net.dv8tion.jda.api.components.actionrow.ActionRow;
+import net.dv8tion.jda.api.components.buttons.Button;
+import net.dv8tion.jda.api.components.container.Container;
+import net.dv8tion.jda.api.components.container.ContainerChildComponent;
+import net.dv8tion.jda.api.components.label.Label;
+import net.dv8tion.jda.api.components.mediagallery.MediaGallery;
+import net.dv8tion.jda.api.components.mediagallery.MediaGalleryItem;
+import net.dv8tion.jda.api.components.separator.Separator;
+import net.dv8tion.jda.api.components.textdisplay.TextDisplay;
 import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
@@ -23,13 +33,12 @@ import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import net.dv8tion.jda.api.interactions.commands.build.SlashCommandData;
 import net.dv8tion.jda.api.interactions.commands.build.SubcommandData;
-import net.dv8tion.jda.api.interactions.components.ActionRow;
-import net.dv8tion.jda.api.interactions.components.buttons.Button;
-import net.dv8tion.jda.api.interactions.components.selections.SelectOption;
-import net.dv8tion.jda.api.interactions.components.selections.StringSelectMenu;
-import net.dv8tion.jda.api.interactions.components.text.TextInput;
-import net.dv8tion.jda.api.interactions.components.text.TextInputStyle;
-import net.dv8tion.jda.api.interactions.modals.Modal;
+import net.dv8tion.jda.api.components.selections.SelectOption;
+import net.dv8tion.jda.api.components.selections.StringSelectMenu;
+import net.dv8tion.jda.api.components.textinput.TextInput;
+import net.dv8tion.jda.api.components.textinput.TextInputStyle;
+import net.dv8tion.jda.api.interactions.InteractionContextType;
+import net.dv8tion.jda.api.modals.Modal;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
@@ -492,18 +501,18 @@ public final class StoreManager {
                 : Permission.MESSAGE_SEND;
         if (!selfMember.hasPermission(channel,
                 Permission.VIEW_CHANNEL,
-                sendPermission,
-                Permission.MESSAGE_EMBED_LINKS)) {
+            sendPermission)) {
             resultHandler.accept(plugin.tr("store.publish-failed", "reason",
                     "Bot thiếu quyền View Channel, " + sendPermission.getName()
-                            + " hoặc Embed Links trong #" + channel.getName()));
+                    + " trong #" + channel.getName()));
             return false;
         }
 
         MessageEmbed embed = buildStorefrontEmbed();
         StringSelectMenu menu = buildProductMenu();
-        channel.sendMessageEmbeds(embed)
-                .setComponents(ActionRow.of(menu))
+        channel.sendMessage("")
+            .setComponents(toV2Components(embed, List.of(ActionRow.of(menu))))
+            .useComponentsV2()
                 .queue(message -> resultHandler.accept(plugin.tr("store.publish-success", "channel", channel.getName())),
                         failure -> resultHandler.accept(plugin.tr("store.publish-failed", "reason", failure.getMessage())));
         return true;
@@ -632,7 +641,7 @@ public final class StoreManager {
     }
 
     private MessageEmbed buildStorefrontEmbed() {
-        EmbedBuilder builder = baseEmbed("settings.storefront-embed", "🛒 AUTO BUY | SotarStore", 5814783);
+        EmbedBuilder builder = baseEmbed("settings.storefront-embed", "🛒 AUTO BUY | SotarStore");
         List<String> description = storeConfig.getStringList("settings.storefront-embed.description");
         if (description.isEmpty()) {
             description = List.of(
@@ -642,12 +651,21 @@ public final class StoreManager {
             );
         }
 
-        StringBuilder body = new StringBuilder();
-        for (String line : description) {
-            body.append(line).append('\n');
+        String configuredDescription = storeConfig.getString("settings.storefront-embed.description-text", "").trim();
+        if (!configuredDescription.isBlank()) {
+            builder.setDescription(configuredDescription);
+        } else {
+            StringBuilder body = new StringBuilder();
+            for (String line : description) {
+                body.append(line).append('\n');
+            }
+            body.append('\n').append("**Tổng mặt hàng:** `").append(countProducts()).append('`');
+            builder.setDescription(body.toString());
         }
-        body.append('\n').append("**Tổng mặt hàng:** `").append(countProducts()).append('`');
-        builder.setDescription(body.toString());
+
+        if (!configuredDescription.isBlank()) {
+            builder.addField("Tổng mặt hàng", "`" + countProducts() + "`", false);
+        }
 
         StringBuilder preview = new StringBuilder();
         int shown = 0;
@@ -669,12 +687,17 @@ public final class StoreManager {
     }
 
     private MessageEmbed buildOrderEmbed(StoreOrder order) {
-        EmbedBuilder builder = baseEmbed("settings.order-embed", "🧾 Đơn hàng #" + order.orderId, 65280);
+        EmbedBuilder builder = baseEmbed("settings.order-embed", "🧾 Đơn hàng #" + order.orderId);
         String title = storeConfig.getString("settings.order-embed.title", "🧾 Đơn hàng #{order_id}")
                 .replace("{order_id}", order.orderId)
                 .replace("{item}", order.item.name());
         builder.setTitle(title);
-        builder.setDescription("Quét mã QR bên dưới hoặc chuyển khoản theo thông tin. Bot sẽ tự kiểm tra thanh toán và chỉ giao hàng khi người chơi đang online trong máy chủ.");
+        String description = storeConfig.getString("settings.order-embed.description",
+            "Quét mã QR bên dưới hoặc chuyển khoản theo thông tin. Bot sẽ tự kiểm tra thanh toán và chỉ giao hàng khi người chơi đang online trong máy chủ.")
+                .replace("{order_id}", order.orderId)
+                .replace("{item}", order.item.name())
+                .replace("{player}", order.playerName);
+        builder.setDescription(description);
         addOrderFields(builder, order);
         if (!order.payment.qrImageUrl().isBlank()) {
             builder.setImage(order.payment.qrImageUrl());
@@ -685,74 +708,132 @@ public final class StoreManager {
     }
 
     private MessageEmbed buildDeliveryRunningEmbed(StoreOrder order) {
-        EmbedBuilder builder = baseEmbed("settings.order-embed", "🔄 Đang giao hàng", 5814783);
-        builder.setTitle("🔄 Đang kiểm tra và giao đơn #" + order.orderId);
-        builder.setDescription("Hệ thống đang kiểm tra người chơi trong máy chủ và chạy lệnh giao hàng. Vui lòng chờ trong giây lát.");
+        EmbedBuilder builder = baseEmbed("settings.delivery-embed", "🔄 Đang giao hàng");
+        String title = storeConfig.getString("settings.delivery-embed.title", "🔄 Đang kiểm tra và giao đơn #{order_id}")
+            .replace("{order_id}", order.orderId)
+            .replace("{item}", order.item.name());
+        builder.setTitle(title);
+        String description = storeConfig.getString("settings.delivery-embed.description",
+            "Hệ thống đang kiểm tra người chơi trong máy chủ và chạy lệnh giao hàng. Vui lòng chờ trong giây lát.")
+                .replace("{order_id}", order.orderId)
+                .replace("{item}", order.item.name())
+                .replace("{player}", order.playerName);
+        builder.setDescription(description);
         addOrderFields(builder, order);
         return builder.build();
     }
 
     private MessageEmbed buildWaitingPlayerEmbed(StoreOrder order) {
-        EmbedBuilder builder = baseEmbed("settings.waiting-embed", "⏳ Đơn hàng đang treo", 0xF1C40F);
-        builder.setTitle("⏳ Đơn hàng đang treo #" + order.orderId);
-        builder.setDescription("Thanh toán đã thành công nhưng người chơi `" + order.playerName + "` chưa online trong cụm máy chủ.\n\n"
+        EmbedBuilder builder = baseEmbed("settings.waiting-embed", "⏳ Đơn hàng đang treo");
+        String title = storeConfig.getString("settings.waiting-embed.title", "⏳ Đơn hàng đang treo #{order_id}")
+            .replace("{order_id}", order.orderId)
+            .replace("{player}", order.playerName);
+        String description = storeConfig.getString("settings.waiting-embed.description",
+            "Thanh toán đã thành công nhưng người chơi `" + order.playerName + "` chưa online trong cụm máy chủ.\n\n"
                 + "Vui lòng vào đúng máy chủ bằng tên nhân vật này. Hệ thống sẽ tự thử giao lại khi thấy người chơi online; "
                 + "bạn cũng có thể nhấn **Chạy lại đơn** để kiểm tra ngay. "
-                + "Hệ thống chỉ duyệt đơn khi lệnh giao hàng chạy thành công.");
+                + "Hệ thống chỉ duyệt đơn khi lệnh giao hàng chạy thành công.")
+                .replace("{order_id}", order.orderId)
+                .replace("{player}", order.playerName)
+                .replace("{item}", order.item.name());
+        builder.setTitle(title);
+        builder.setDescription(description);
         addOrderFields(builder, order);
         return builder.build();
     }
 
     private MessageEmbed buildSuccessEmbed(StoreOrder order) {
-        EmbedBuilder builder = baseEmbed("settings.success-embed", "✅ Đơn hàng đã giao", 65280);
+        EmbedBuilder builder = baseEmbed("settings.success-embed", "✅ Đơn hàng đã giao");
+        String title = storeConfig.getString("settings.success-embed.title", "✅ Đơn hàng đã giao #{order_id}")
+            .replace("{order_id}", order.orderId)
+            .replace("{item}", order.item.name());
+        builder.setTitle(title);
         if (order.ratingStars > 0) {
-            builder.setDescription("Đơn hàng đã thanh toán và hệ thống đã giao hàng thành công.\n\n"
-                    + "Cảm ơn bạn đã đánh giá đơn hàng: **" + formatStars(order.ratingStars) + "** (`" + order.ratingStars + "/5`).");
+            String description = storeConfig.getString("settings.success-embed.description",
+                "Đơn hàng đã thanh toán và hệ thống đã giao hàng thành công.\n\n"
+                    + "Cảm ơn bạn đã đánh giá đơn hàng: **" + formatStars(order.ratingStars) + "** (`" + order.ratingStars + "/5`).")
+                    .replace("{order_id}", order.orderId)
+                    .replace("{item}", order.item.name())
+                    .replace("{rating}", "Cảm ơn bạn đã đánh giá đơn hàng: **" + formatStars(order.ratingStars) + "** (`" + order.ratingStars + "/5`).")
+                    .replace("{stars}", String.valueOf(order.ratingStars));
+            builder.setDescription(description);
         } else {
-            builder.setDescription("Đơn hàng đã thanh toán và hệ thống đã giao hàng thành công.\n\n"
-                    + "Bạn có thể đánh giá trải nghiệm mua hàng bằng các nút sao bên dưới.");
+            String description = storeConfig.getString("settings.success-embed.description",
+                "Đơn hàng đã thanh toán và hệ thống đã giao hàng thành công.\n\n"
+                    + "Bạn có thể đánh giá trải nghiệm mua hàng bằng các nút sao bên dưới.")
+                    .replace("{order_id}", order.orderId)
+                    .replace("{item}", order.item.name())
+                    .replace("{rating}", "Bạn có thể đánh giá trải nghiệm mua hàng bằng các nút sao bên dưới.")
+                    .replace("{stars}", "0");
+            builder.setDescription(description);
         }
         addOrderFields(builder, order);
         return builder.build();
     }
 
     private MessageEmbed buildCanceledEmbed(StoreOrder order) {
-        EmbedBuilder builder = new EmbedBuilder()
-                .setTitle("Đơn hàng đã hủy")
-                .setColor(0x95A5A6)
-                .setTimestamp(Instant.now())
-                .setDescription(order.lastMessage == null || order.lastMessage.isBlank()
-                        ? "Bạn đã hủy đơn hàng này. Nếu đã chuyển khoản, vui lòng liên hệ staff để được đối soát."
-                        : order.lastMessage);
+        EmbedBuilder builder = baseEmbed("settings.canceled-embed", "Đơn hàng đã hủy")
+            .setTitle(storeConfig.getString("settings.canceled-embed.title", "Đơn hàng đã hủy")
+                    .replace("{order_id}", order.orderId)
+                    .replace("{item}", order.item.name())
+                    .replace("{player}", order.playerName))
+            .setDescription(storeConfig.getString("settings.canceled-embed.description",
+                order.lastMessage == null || order.lastMessage.isBlank()
+                    ? "Bạn đã hủy đơn hàng này. Nếu đã chuyển khoản, vui lòng liên hệ staff để được đối soát."
+                    : order.lastMessage)
+                    .replace("{order_id}", order.orderId)
+                    .replace("{item}", order.item.name())
+                    .replace("{player}", order.playerName));
         addOrderFields(builder, order);
         return builder.build();
     }
 
     private MessageEmbed buildExpiredEmbed(StoreOrder order) {
-        EmbedBuilder builder = new EmbedBuilder()
-                .setTitle("Đơn hàng đã hết hạn")
-                .setColor(0xE67E22)
-                .setTimestamp(Instant.now())
-                .setDescription("Hệ thống chưa ghi nhận thanh toán trong thời gian quy định.");
+        EmbedBuilder builder = baseEmbed("settings.expired-embed", "Đơn hàng đã hết hạn")
+            .setTitle(storeConfig.getString("settings.expired-embed.title", "Đơn hàng đã hết hạn")
+                    .replace("{order_id}", order.orderId)
+                    .replace("{item}", order.item.name())
+                    .replace("{player}", order.playerName))
+            .setDescription(storeConfig.getString("settings.expired-embed.description",
+                "Hệ thống chưa ghi nhận thanh toán trong thời gian quy định.")
+                    .replace("{order_id}", order.orderId)
+                    .replace("{item}", order.item.name())
+                    .replace("{player}", order.playerName));
         addOrderFields(builder, order);
         return builder.build();
     }
 
     private MessageEmbed buildErrorEmbed(StoreOrder order, String reason) {
-        EmbedBuilder builder = baseEmbed("settings.error-embed", "⚠️ Đơn hàng cần staff xử lý", 15158332);
-        builder.setDescription(reason);
+        EmbedBuilder builder = baseEmbed("settings.error-embed", "⚠️ Đơn hàng cần staff xử lý");
+        String title = storeConfig.getString("settings.error-embed.title", "⚠️ Đơn hàng cần staff xử lý")
+            .replace("{order_id}", order.orderId)
+            .replace("{item}", order.item.name())
+            .replace("{player}", order.playerName)
+            .replace("{reason}", reason);
+        builder.setTitle(title);
+        builder.setDescription(storeConfig.getString("settings.error-embed.description", reason)
+            .replace("{order_id}", order.orderId)
+            .replace("{item}", order.item.name())
+            .replace("{player}", order.playerName)
+            .replace("{reason}", reason));
         addOrderFields(builder, order);
         return builder.build();
     }
 
     private MessageEmbed buildAdminOrderEmbed(StoreOrder order) {
-        EmbedBuilder builder = new EmbedBuilder()
-                .setTitle("🔎 Kiểm tra đơn #" + order.orderId)
-                .setColor(statusColor(order.status))
-                .setTimestamp(Instant.now())
-                .setDescription(order.lastMessage == null || order.lastMessage.isBlank()
-                        ? "Thông tin đơn Auto Buy trong SotarPayments."
-                        : order.lastMessage);
+        EmbedBuilder builder = baseEmbed("settings.admin-order-embed", "🔎 Kiểm tra đơn #{order_id}")
+                .setTitle(storeConfig.getString("settings.admin-order-embed.title", "🔎 Kiểm tra đơn #{order_id}")
+                        .replace("{order_id}", order.orderId))
+                .setColor(storeConfig.getInt("settings.admin-order-embed.accent-color",
+                    storeConfig.getInt("settings.accent-color", 0)))
+                .setDescription(storeConfig.getString("settings.admin-order-embed.description",
+                order.lastMessage == null || order.lastMessage.isBlank()
+                    ? "Thông tin đơn Auto Buy trong SotarPayments."
+                    : order.lastMessage)
+                        .replace("{order_id}", order.orderId)
+                        .replace("{item}", order.item.name())
+                        .replace("{player}", order.playerName)
+                        .replace("{status}", displayStatus(order.status)));
         addOrderFields(builder, order);
         builder.addField("Người mua Discord", "<@" + order.discordUserId + "> (`" + order.discordUserId + "`)", false);
         builder.addField("Thời gian", "Tạo: " + discordTimestamp(order.createdAtMillis)
@@ -767,23 +848,67 @@ public final class StoreManager {
     private MessageEmbed buildLogEmbed(StoreOrder order, String title, int color, String description) {
         EmbedBuilder builder = new EmbedBuilder()
                 .setTitle(title)
-                .setColor(color)
+                .setColor(storeConfig.getInt("settings.accent-color", 0))
                 .setTimestamp(Instant.now())
                 .setDescription(description);
         addOrderFields(builder, order);
         return builder.build();
     }
 
-    private EmbedBuilder baseEmbed(String path, String defaultTitle, int defaultColor) {
+    private EmbedBuilder baseEmbed(String path, String defaultTitle) {
+        int accentColor = storeConfig.getInt(path + ".accent-color", storeConfig.getInt("settings.accent-color", 0));
         EmbedBuilder builder = new EmbedBuilder()
                 .setTitle(storeConfig.getString(path + ".title", defaultTitle))
-                .setColor(storeConfig.getInt(path + ".color", defaultColor))
+                .setColor(accentColor)
                 .setTimestamp(Instant.now());
         String footer = storeConfig.getString(path + ".footer", "");
         if (!footer.isBlank()) {
             builder.setFooter(footer);
         }
         return builder;
+    }
+
+    private List<MessageTopLevelComponent> toV2Components(MessageEmbed embed, List<ActionRow> rows) {
+        List<ContainerChildComponent> children = new ArrayList<>();
+        if (embed.getTitle() != null && !embed.getTitle().isBlank()) {
+            children.add(TextDisplay.of("# " + embed.getTitle()));
+        }
+        if (embed.getDescription() != null && !embed.getDescription().isBlank()) {
+            if (!children.isEmpty()) children.add(Separator.createDivider(Separator.Spacing.SMALL));
+            children.add(TextDisplay.of(embed.getDescription()));
+        }
+
+        StringBuilder fields = new StringBuilder();
+        for (MessageEmbed.Field field : embed.getFields()) {
+            String next = (fields.isEmpty() ? "" : "\n\n") + "**" + field.getName() + "**\n" + field.getValue();
+            if (fields.length() + next.length() > 3500 && !fields.isEmpty()) {
+                children.add(Separator.createDivider(Separator.Spacing.SMALL));
+                children.add(TextDisplay.of(fields.toString()));
+                fields.setLength(0);
+                next = "**" + field.getName() + "**\n" + field.getValue();
+            }
+            fields.append(next);
+        }
+        if (!fields.isEmpty()) {
+            if (!children.isEmpty()) children.add(Separator.createDivider(Separator.Spacing.SMALL));
+            children.add(TextDisplay.of(fields.toString()));
+        }
+
+        if (embed.getImage() != null && !embed.getImage().getUrl().isBlank()) {
+            if (!children.isEmpty()) children.add(Separator.createDivider(Separator.Spacing.SMALL));
+            children.add(MediaGallery.of(MediaGalleryItem.fromUrl(embed.getImage().getUrl())));
+        }
+        String footer = embed.getFooter() == null ? "" : embed.getFooter().getText();
+        if (footer.isBlank()) footer = storeConfig.getString("settings.footer", "");
+        if (!footer.isBlank()) {
+            if (!children.isEmpty()) children.add(Separator.createDivider(Separator.Spacing.SMALL));
+            children.add(TextDisplay.of("-# " + footer));
+        }
+        if (rows != null) children.addAll(rows);
+
+        int accentColor = embed.getColorRaw();
+        Container container = Container.of(children);
+        return List.of(container.withAccentColor(accentColor == 0 ? null : accentColor));
     }
 
     private void addOrderFields(EmbedBuilder builder, StoreOrder order) {
@@ -876,8 +1001,10 @@ public final class StoreManager {
 
                 startOrderPaymentPolling(order);
 
-                hook.editOriginalEmbeds(buildOrderEmbed(order))
-                        .setComponents(buildOrderComponents(order))
+                hook.editOriginal("")
+                    .setEmbeds(List.of())
+                    .setComponents(toV2Components(buildOrderEmbed(order), buildOrderComponents(order)))
+                    .useComponentsV2()
                         .queue(null, failure -> plugin.logDebug("Cannot edit Discord order message: " + failure.getMessage(), failure));
                 sendBuyerOrderMessage(order, buyer);
             }
@@ -893,8 +1020,9 @@ public final class StoreManager {
     private void sendBuyerOrderMessage(StoreOrder order, User buyer) {
         if (order == null || buyer == null) return;
         buyer.openPrivateChannel().queue(channel ->
-                channel.sendMessageEmbeds(buildCurrentOrderEmbed(order))
-                        .setComponents(buildOrderComponents(order))
+                channel.sendMessage("")
+                    .setComponents(toV2Components(buildCurrentOrderEmbed(order), buildOrderComponents(order)))
+                    .useComponentsV2()
                         .queue(message -> {
                             order.orderMessageId = message.getId();
                             saveOrders();
@@ -1130,18 +1258,21 @@ public final class StoreManager {
     private void editOrderMessage(StoreOrder order, MessageEmbed embed, List<ActionRow> rows) {
         if (order == null) return;
         List<ActionRow> safeRows = rows == null ? List.of() : rows;
-        editBuyerOrderMessage(order, embed, safeRows);
-        editInteractionOrderMessage(order, embed, safeRows);
+        List<MessageTopLevelComponent> components = toV2Components(embed, safeRows);
+        editBuyerOrderMessage(order, components);
+        editInteractionOrderMessage(order, components);
     }
 
-    private void editInteractionOrderMessage(StoreOrder order, MessageEmbed embed, List<ActionRow> rows) {
+    private void editInteractionOrderMessage(StoreOrder order, List<MessageTopLevelComponent> components) {
         if (order == null || order.hook == null) return;
-        order.hook.editOriginalEmbeds(embed)
-                .setComponents(rows)
+        order.hook.editOriginal("")
+            .setEmbeds(List.of())
+                .setComponents(components)
+                .useComponentsV2()
                 .queue(null, failure -> plugin.logDebug("Cannot update Discord interaction order message: " + failure.getMessage(), failure));
     }
 
-    private void editBuyerOrderMessage(StoreOrder order, MessageEmbed embed, List<ActionRow> rows) {
+    private void editBuyerOrderMessage(StoreOrder order, List<MessageTopLevelComponent> components) {
         if (order == null || order.orderMessageId == null || order.orderMessageId.isBlank()) return;
         if (order.discordUserId == null || order.discordUserId.isBlank()) return;
         if (!isValidDiscordId(order.discordUserId) || !isValidDiscordId(order.orderMessageId)) return;
@@ -1151,8 +1282,10 @@ public final class StoreManager {
         current.retrieveUserById(order.discordUserId).queue(user ->
                 user.openPrivateChannel().queue(channel ->
                         channel.retrieveMessageById(order.orderMessageId).queue(message ->
-                                        message.editMessageEmbeds(embed)
-                                                .setComponents(rows)
+                                        message.editMessage("")
+                                            .setEmbeds(List.of())
+                                            .setComponents(components)
+                                            .useComponentsV2()
                                                 .queue(null, failure -> plugin.logDebug("Cannot edit Discord Store buyer message: " + failure.getMessage(), failure)),
                                 failure -> plugin.logDebug("Cannot retrieve Discord Store buyer message " + order.orderMessageId + ": " + failure.getMessage(), failure)),
                         failure -> plugin.logDebug("Cannot open buyer DM for editing order " + order.orderId + ": " + failure.getMessage(), failure)),
@@ -1171,7 +1304,7 @@ public final class StoreManager {
         String channelId = storeConfig.getString("settings.feedback-channel-id", "");
         EmbedBuilder builder = new EmbedBuilder()
                 .setTitle("⭐ Feedback đơn hàng")
-                .setColor(0xF1C40F)
+            .setColor(storeConfig.getInt("settings.accent-color", 0))
                 .setTimestamp(Instant.now());
         builder.addField("Mặt hàng", order.item.name(), true);
         builder.addField("Số tiền", "`" + plugin.formatMoney(order.item.price()) + " " + plugin.trPlain("general.currency") + "`", true);
@@ -1198,7 +1331,7 @@ public final class StoreManager {
         if (order == null) {
             embed = new EmbedBuilder()
                     .setTitle("⚠️ Store cần xử lý")
-                    .setColor(15158332)
+                    .setColor(storeConfig.getInt("settings.accent-color", 0))
                     .setTimestamp(Instant.now())
                     .setDescription(reason)
                     .build();
@@ -1215,7 +1348,7 @@ public final class StoreManager {
         MessageEmbed embed = new EmbedBuilder()
                 .setTitle("📋 " + limitAudit(title))
                 .setDescription(limitAudit(description))
-                .setColor(color)
+            .setColor(storeConfig.getInt("settings.accent-color", 0))
                 .setTimestamp(Instant.now())
                 .build();
         sendLog(channelId, embed);
@@ -1238,8 +1371,9 @@ public final class StoreManager {
         GuildMessageChannel channel = current.getChannelById(GuildMessageChannel.class, channelId);
         if (channel == null) return;
         List<ActionRow> safeRows = rows == null ? List.of() : rows;
-        channel.sendMessageEmbeds(embed)
-                .setComponents(safeRows)
+        channel.sendMessage("")
+            .setComponents(toV2Components(embed, safeRows))
+            .useComponentsV2()
                 .queue(null, failure -> plugin.logDebug("Cannot send Discord Store log: " + failure.getMessage(), failure));
     }
 
@@ -1530,7 +1664,7 @@ public final class StoreManager {
     private void registerStoreSlashCommands(JDA current, long generation) {
         if (!isCurrentBotSession(current, generation)) return;
         SlashCommandData adminCommand = Commands.slash("sotar-admin", "Công cụ quản trị SotarPayments")
-                .setGuildOnly(true)
+            .setContexts(InteractionContextType.GUILD)
                 .addSubcommands(new SubcommandData("kiemtramadon", "Kiểm tra mã đơn Auto Buy")
                         .addOption(OptionType.STRING, "ma-don", "Mã đơn, mã thanh toán hoặc nội dung chuyển khoản", true))
                 .addSubcommands(new SubcommandData("xemdonhang", "Xem danh sách đơn hàng gần đây")
@@ -1538,7 +1672,7 @@ public final class StoreManager {
                 .addSubcommands(new SubcommandData("timdonhang", "Tìm đơn hàng theo tên người chơi")
                         .addOption(OptionType.STRING, "ten-nguoi-choi", "Tên nhân vật trong game", true));
         SlashCommandData publishCommand = Commands.slash("taokenhbanhang", "Đăng bảng chọn sản phẩm Auto Buy vào kênh bán hàng")
-                .setGuildOnly(true);
+            .setContexts(InteractionContextType.GUILD);
 
         String guildId = storeConfig.getString("settings.admin-command-guild-id", "").trim();
         if (!guildId.isBlank() && !guildId.contains("DAN_ID")) {
@@ -1969,7 +2103,11 @@ public final class StoreManager {
                             .queue();
                     return;
                 }
-                event.replyEmbeds(buildAdminOrderEmbed(order)).setEphemeral(true).queue();
+                event.reply("")
+                    .setComponents(toV2Components(buildAdminOrderEmbed(order), List.of()))
+                    .useComponentsV2()
+                    .setEphemeral(true)
+                    .queue();
                 return;
             }
 
@@ -2102,14 +2240,14 @@ public final class StoreManager {
             sendAuditLog("Chon san pham", "Discord user: `" + event.getUser().getId() + "`\nMat hang: **"
                     + item.name() + "**", 5814783);
 
-            TextInput playerInput = TextInput.create("player", "Tên người chơi", TextInputStyle.SHORT)
+                TextInput playerInput = TextInput.create("player", TextInputStyle.SHORT)
                     .setPlaceholder("Ví dụ: Steve")
                     .setMinLength(3)
                     .setMaxLength(16)
                     .setRequired(true)
                     .build();
             Modal modal = Modal.create(CHECKOUT_MODAL_PREFIX + item.id(), limit("Mua " + item.name(), 45))
-                    .addActionRow(playerInput)
+                    .addComponents(Label.of("Tên người chơi", playerInput))
                     .build();
             event.replyModal(modal).queue();
         }
@@ -2139,16 +2277,20 @@ public final class StoreManager {
                 if (order.status != OrderStatus.CANCELED) {
                     MessageEmbed currentEmbed = buildCurrentOrderEmbed(order);
                     List<ActionRow> currentRows = buildOrderComponents(order);
-                    event.editMessageEmbeds(currentEmbed)
-                            .setComponents(currentRows)
+                        event.editMessage("")
+                                .setEmbeds(List.of())
+                            .setComponents(toV2Components(currentEmbed, currentRows))
+                            .useComponentsV2()
                             .queue(null, failure -> plugin.logDebug("Cannot refresh Discord order after payment won cancellation race: "
                                     + failure.getMessage(), failure));
                     editOrderMessage(order, currentEmbed, currentRows);
                     return;
                 }
                 MessageEmbed canceledEmbed = buildCanceledEmbed(order);
-                event.editMessageEmbeds(canceledEmbed)
-                        .setComponents(Collections.emptyList())
+                event.editMessage("")
+                    .setEmbeds(List.of())
+                    .setComponents(toV2Components(canceledEmbed, List.of()))
+                    .useComponentsV2()
                         .queue(null, failure -> plugin.logDebug("Cannot cancel Discord order message: " + failure.getMessage(), failure));
                 editOrderMessage(order, canceledEmbed, List.of());
                 sendAuditLog("Don da huy", "Ma don: `" + order.orderId + "`\nDiscord user: `"
@@ -2248,8 +2390,10 @@ public final class StoreManager {
                     + event.getUser().getId() + "`\nSo sao: `" + stars + "/5`", 0xF1C40F);
 
             MessageEmbed ratedEmbed = buildSuccessEmbed(order);
-            event.editMessageEmbeds(ratedEmbed)
-                    .setComponents(Collections.emptyList())
+                event.editMessage("")
+                        .setEmbeds(List.of())
+                    .setComponents(toV2Components(ratedEmbed, List.of()))
+                    .useComponentsV2()
                     .queue(null, failure -> plugin.logDebug("Cannot update rated Discord Store message: " + failure.getMessage(), failure));
             editOrderMessage(order, ratedEmbed, List.of());
         }

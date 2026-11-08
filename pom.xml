@@ -6,7 +6,7 @@
 
     <groupId>vn.sotarpayments</groupId>
     <artifactId>SotarPayments</artifactId>
-    <version>1.4.3</version>
+    <version>1.4.4</version>
     <packaging>jar</packaging>
 
     <name>SotarPayments</name>
@@ -21,7 +21,7 @@
 
         <!-- Phiên bản thư viện -->
         <paper.version>1.21.4-R0.1-SNAPSHOT</paper.version>
-        <jda.version>5.2.3</jda.version>
+        <jda.version>6.7.0</jda.version>
         <hikaricp.version>5.1.0</hikaricp.version>
         <mariadb.version>3.5.9</mariadb.version>
         <mysql.version>9.1.0</mysql.version>

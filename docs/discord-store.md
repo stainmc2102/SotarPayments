@@ -1,13 +1,13 @@
 # 🛍️ Discord Auto Buy
 
-Discord Auto Buy cho phép bán vật phẩm trực tiếp trên Discord thông qua embed + nút bấm, tách biệt hoàn toàn khỏi webhook thông báo giao dịch (`discord.yml`). Toàn bộ cấu hình nằm trong `store.yml`.
+Discord Auto Buy cho phép bán vật phẩm trực tiếp trên Discord bằng Discord Components V2 (container, text display, media gallery, menu chọn và nút bấm), tách biệt hoàn toàn khỏi webhook thông báo giao dịch (`discord.yml`). Toàn bộ cấu hình bot nằm trong `store.yml`.
 
 ## 1. Tạo bot Discord
 
 1. Vào [Discord Developer Portal](https://discord.com/developers/applications) → **New Application**.
 2. Vào tab **Bot** → **Add Bot** → copy **Token**.
 3. Bật các quyền **Privileged Gateway Intents** cần thiết (Server Members Intent nếu dùng vai trò staff theo ID).
-4. Mời bot vào server bằng link OAuth2 với quyền tối thiểu: gửi tin nhắn, gửi embed, quản lý tin nhắn, sử dụng Slash Command.
+4. Mời bot vào server bằng link OAuth2 với quyền tối thiểu: xem kênh, gửi tin nhắn và sử dụng Slash Command. Bot không cần quyền Embed Links.
 
 ## 2. Cấu hình `store.yml`
 
@@ -24,7 +24,23 @@ settings:
   audit-log-channel-id: "..."       # kênh audit log mọi hoạt động
 
   admin-role-ids: []      # role staff được dùng lệnh quản trị trên Discord
+  accent-color: 0          # 0 = không hiện accent; có thể đặt RGB dạng số thập phân
+  footer: ""               # footer chung; footer trong từng mục bên dưới được ưu tiên
+
+  storefront-embed:
+    title: "🛒 AUTO BUY | SotarStore"
+    description:                    # nội dung nhiều dòng
+      - "Chọn mặt hàng bên dưới để bắt đầu."
+    description-text: ""            # nếu có giá trị, dùng dòng này thay cho description dạng danh sách
+    footer: "SotarPayments Auto Buy"
+
+  order-embed:
+    title: "🧾 Đơn hàng #{order_id}"
+    description: "Quét mã QR để thanh toán đơn {order_id} cho {item}."
+    footer: "Vui lòng chuyển đúng số tiền và nội dung."
 ```
+
+  Các mục `delivery-embed`, `success-embed`, `waiting-embed`, `error-embed`, `canceled-embed`, `expired-embed` và `admin-order-embed` cũng nhận `title`, `description` và `footer`. Có thể đặt `accent-color` trong từng mục để ghi đè màu chung. Placeholder dùng được tùy ngữ cảnh gồm `{order_id}`, `{item}`, `{player}`, `{status}`, `{reason}`, `{rating}` và `{stars}`. `accent-color: 0` tắt thanh màu; giá trị khác là màu RGB dạng số nguyên thập phân.
 
 ### Bảo mật token bằng biến môi trường (khuyến nghị)
 
@@ -46,7 +62,7 @@ settings:
 Trong Minecraft (yêu cầu quyền `sotarpayments.admin`):
 
 ```
-/taokenhbanhang publish   # gửi embed cửa hàng lên kênh storefront
+/taokenhbanhang publish   # gửi bảng Components V2 lên kênh storefront
 /taokenhbanhang reload    # tải lại cấu hình store.yml + đăng ký lại slash command
 /taokenhbanhang status    # kiểm tra trạng thái kết nối bot
 ```

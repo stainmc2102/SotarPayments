@@ -1,9 +1,9 @@
 name: SotarPayments
-version: 1.4.3
+version: 1.4.4
 main: vn.sotarpayments.SotarPayments
 api-version: 1.21
 folia-supported: true
-author: Stain | SotarStudio
+author: Stain | SotarStudio (forked from KoraPayments)
 website: "https://discord.gg/jD5naBEGMA"
 softdepend: [PlaceholderAPI, Vault, PlayerPoints, FancyEco, FancyEconomy, FancyEconomyCore]
 

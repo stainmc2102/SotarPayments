@@ -30,6 +30,8 @@ import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.math.BigDecimal;
+import java.net.URL;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
@@ -48,8 +50,10 @@ import java.util.concurrent.atomic.AtomicReference;
 public class BankPaymentManager {
     private static final String PROVIDER_PAYOS = "payos";
     private static final String PROVIDER_SEPAY = "sepay";
+    private static final String PROVIDER_ZALOPAY = "zalopay";
     private static final String PAYOS_PAYMENT_REQUESTS_API = "https://api-merchant.payos.vn/v2/payment-requests";
     private static final String SEPAY_TRANSACTIONS_API = "https://my.sepay.vn/userapi/transactions/list";
+    private static final String ZALOPAY_TRANSACTIONS_API = "https://sapi.zalopay.vn/v2/history/transactions";
     private static final String QUICK_CHART_QR_API = "https://quickchart.io/qr";
 
     private final SotarPayments plugin;
@@ -158,7 +162,10 @@ public class BankPaymentManager {
             return;
         }
         String safePayerName = sanitizePayerName(payerName);
-        if (PROVIDER_SEPAY.equals(getProvider())) {
+        String provider = getProvider();
+        if (PROVIDER_ZALOPAY.equals(provider)) {
+            createZaloPayPaymentOrder(safePayerName, amount, callback);
+        } else if (PROVIDER_SEPAY.equals(provider)) {
             createSePayPaymentOrder(safePayerName, amount, callback);
         } else {
             createPayOSPaymentOrder(safePayerName, amount, callback);
@@ -234,9 +241,61 @@ public class BankPaymentManager {
         String accountNumber = getJsonString(data, "accountNumber", getJsonString(data, "account_number", ""));
         String accountName = getJsonString(data, "accountName", getJsonString(data, "account_name", ""));
         String qrSource = !qrCode.isBlank() ? qrCode : checkoutUrl;
+        String mapQrContent = buildMapQrContent(qrSource, bankCode, accountNumber, amount, description, accountName);
         return new PaymentOrder(PROVIDER_PAYOS, orderCode, amount, payerName, bankCode, bankName,
-                accountNumber, accountName, description, qrSource, buildQrImageUrl(qrSource), checkoutUrl);
+            accountNumber, accountName, description, mapQrContent, buildQrImageUrl(qrSource), checkoutUrl);
     }
+
+        static String buildMapQrContent(String qrSource, String bankBin, String accountNumber,
+                        long amount, String description, String accountName) {
+        String source = qrSource == null ? "" : qrSource.trim();
+        if (!(source.startsWith("http://") || source.startsWith("https://"))) return source;
+        String payload = buildVietQrPayload(bankBin, accountNumber, amount, description, accountName);
+            if (!payload.isBlank()) return payload;
+
+            try {
+                URL url = new URL(source);
+                if (!url.getHost().equalsIgnoreCase("img.vietqr.io") || !url.getPath().startsWith("/image/")) return source;
+                String imageName = url.getPath().substring("/image/".length());
+                int extension = imageName.lastIndexOf('.');
+                if (extension >= 0) imageName = imageName.substring(0, extension);
+                int templateSeparator = imageName.lastIndexOf('-');
+                int bankSeparator = imageName.indexOf('-');
+                if (bankSeparator <= 0 || templateSeparator <= bankSeparator) return source;
+
+                String urlBin = imageName.substring(0, bankSeparator);
+                String urlAccount = imageName.substring(bankSeparator + 1, templateSeparator);
+                Map<String, String> parameters = parseUrlQuery(url.getQuery());
+                long urlAmount = parseAmount(parameters.get("amount"), amount);
+                String urlDescription = parameters.getOrDefault("addInfo", description);
+                String urlAccountName = parameters.getOrDefault("accountName", accountName);
+                return buildVietQrPayload(urlBin, urlAccount, urlAmount, urlDescription, urlAccountName);
+            } catch (Exception ignored) {
+                return source;
+            }
+        }
+
+        private static Map<String, String> parseUrlQuery(String query) {
+            Map<String, String> parameters = new java.util.HashMap<>();
+            if (query == null || query.isBlank()) return parameters;
+            for (String part : query.split("&")) {
+                int separator = part.indexOf('=');
+                if (separator <= 0) continue;
+                String key = URLDecoder.decode(part.substring(0, separator), StandardCharsets.UTF_8);
+                String value = URLDecoder.decode(part.substring(separator + 1), StandardCharsets.UTF_8);
+                parameters.put(key, value);
+            }
+            return parameters;
+        }
+
+        private static long parseAmount(String value, long fallback) {
+            if (value == null || value.isBlank()) return fallback;
+            try {
+                return Long.parseLong(value);
+            } catch (NumberFormatException ignored) {
+                return fallback;
+            }
+        }
 
     private void createSePayPaymentOrder(String payerName, long amount, PaymentOrderCallback callback) {
         if (!hasSePayCredentials()) {
@@ -246,10 +305,11 @@ public class BankPaymentManager {
         }
 
         long orderCode = buildOrderCode();
-        String description = buildPaymentDescription("sepay.payment-format", payerName, orderCode, "KP{ordercode}", 50);
+        String description = buildPaymentDescription("sepay.payment-format", payerName, orderCode, "KP{ordercode}", 25);
         pendingStates.put(orderCode, new TransactionState(PROVIDER_SEPAY, description, System.currentTimeMillis()));
 
         String qrUrl = buildSePayQrImageUrl(amount, description);
+        String qrContent = buildVietQrPayload(getSePayBankCode(), getSePayAccountNumber(), amount, description, getSePayAccountName());
         PaymentOrder order = new PaymentOrder(
                 PROVIDER_SEPAY,
                 orderCode,
@@ -260,7 +320,37 @@ public class BankPaymentManager {
                 getSePayAccountNumber(),
                 getSePayAccountName(),
                 description,
-                qrUrl,
+                qrContent.isBlank() ? qrUrl : qrContent,
+                forceVietQrOnlyUrl(qrUrl),
+                ""
+        );
+        notifySuccess(callback, order);
+    }
+
+    private void createZaloPayPaymentOrder(String payerName, long amount, PaymentOrderCallback callback) {
+        if (!hasZaloPayCredentials()) {
+            plugin.logWarning("ZaloPay createTransaction aborted: missing cookie/bank-code/bank-bin/account-number/account-name in providers/zalopay.yml");
+            notifyFailure(callback, "ZaloPay requires valid cookie, bank code, bank bin, account number and account name.");
+            return;
+        }
+
+        long orderCode = buildOrderCode();
+        String description = buildPaymentDescription("zalopay.payment-format", payerName, orderCode, "{playername} THANH TOAN {ordercode}", 25);
+        pendingStates.put(orderCode, new TransactionState(PROVIDER_ZALOPAY, description, System.currentTimeMillis()));
+
+        String qrUrl = buildZaloPayQrImageUrl(amount, description);
+        String qrContent = buildVietQrPayload(getZaloPayBankBin(), getZaloPayAccountNumber(), amount, description, getZaloPayAccountName());
+        PaymentOrder order = new PaymentOrder(
+                PROVIDER_ZALOPAY,
+                orderCode,
+                amount,
+                payerName,
+                getZaloPayBankCode(),
+                getZaloPayBankName(),
+                getZaloPayAccountNumber(),
+                getZaloPayAccountName(),
+                description,
+                qrContent.isBlank() ? qrUrl : qrContent,
                 forceVietQrOnlyUrl(qrUrl),
                 ""
         );
@@ -441,7 +531,14 @@ public class BankPaymentManager {
 
     public void restoreExternalTransaction(long orderCode, String provider, String description, long createdAtMillis) {
         if (shuttingDown.get() || orderCode <= 0L) return;
-        String normalizedProvider = PROVIDER_SEPAY.equalsIgnoreCase(provider) ? PROVIDER_SEPAY : PROVIDER_PAYOS;
+        String normalizedProvider;
+        if (PROVIDER_ZALOPAY.equalsIgnoreCase(provider)) {
+            normalizedProvider = PROVIDER_ZALOPAY;
+        } else if (PROVIDER_SEPAY.equalsIgnoreCase(provider)) {
+            normalizedProvider = PROVIDER_SEPAY;
+        } else {
+            normalizedProvider = PROVIDER_PAYOS;
+        }
         String safeDescription = description == null || description.isBlank()
                 ? String.valueOf(orderCode) : description;
         long safeCreatedAt = createdAtMillis > 0L ? createdAtMillis : System.currentTimeMillis();
@@ -451,6 +548,9 @@ public class BankPaymentManager {
 
     private PaymentMatch queryPayment(long orderCode, long amount, TransactionState state) throws Exception {
         if (shuttingDown.get()) return PaymentMatch.UNPAID;
+        if (PROVIDER_ZALOPAY.equals(state.provider())) {
+            return findZaloPayPayment(amount, state);
+        }
         if (PROVIDER_SEPAY.equals(state.provider())) {
             return findSePayPayment(amount, state);
         }
@@ -505,6 +605,51 @@ public class BankPaymentManager {
                 if (!shuttingDown.get()) {
                     plugin.logWarning("SePay transaction lookup failed. Enable logging.debug for raw response.");
                     plugin.logDebug("SePay transaction lookup raw response: " + res);
+                }
+            }
+            return PaymentMatch.UNPAID;
+        });
+    }
+
+    private PaymentMatch findZaloPayPayment(long amount, TransactionState state) throws Exception {
+        String cookie = normalizeZaloPayCookie(getZaloPayCookie());
+        if (cookie.isBlank()) {
+            return PaymentMatch.UNPAID;
+        }
+
+        HttpGet get = new HttpGet(ZALOPAY_TRANSACTIONS_API + "?page_size=10&page_token=");
+        get.setHeader("Cookie", cookie);
+        get.setHeader("User-Agent", getZaloPayUserAgent());
+        get.setHeader("Referer", "https://zalopay.vn/");
+        get.setHeader("Accept", "application/json, text/plain, */*");
+
+        return executeRequest(get, response -> {
+            String res = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
+            if (response.getCode() == 401) {
+                if (!shuttingDown.get()) {
+                    plugin.logWarning("ZaloPay cookie is expired or invalid. Please refresh providers/zalopay.yml cookie.");
+                }
+                return PaymentMatch.UNPAID;
+            }
+
+            JsonObject json = JsonParser.parseString(res).getAsJsonObject();
+            JsonObject content = json.has("data") && json.get("data").isJsonObject() ? json.getAsJsonObject("data") : json;
+            JsonArray transactions = content.has("transactions") && content.get("transactions").isJsonArray()
+                    ? content.getAsJsonArray("transactions") : new JsonArray();
+
+            for (JsonElement element : transactions) {
+                if (!element.isJsonObject()) continue;
+                JsonObject transaction = element.getAsJsonObject();
+                String transactionId = getJsonString(transaction, "trans_id", getJsonString(transaction, "app_trans_id", ""));
+                long txAmount = getMoneyLong(transaction, "trans_amount", getMoneyLong(transaction, "amount", 0L));
+                if (txAmount != amount) continue;
+
+                String note = getJsonString(transaction, "trans_note", getJsonString(transaction, "description", ""));
+                String detail = getJsonString(transaction, "content", getJsonString(transaction, "trans_title", ""));
+                String description = normalizeTransferContent(state.description());
+                String candidate = normalizeTransferContent(note + " " + detail);
+                if (!description.isBlank() && candidate.contains(description)) {
+                    return new PaymentMatch(true, transactionId);
                 }
             }
             return PaymentMatch.UNPAID;
@@ -787,6 +932,89 @@ public class BankPaymentManager {
                 + "&accountName=" + enc(getSePayAccountName());
     }
 
+    private String buildZaloPayQrImageUrl(long amount, String description) {
+        String template = "compact2";
+        String base = "https://img.vietqr.io/image/"
+                + encPath(getZaloPayBankBin())
+                + "-" + encPath(getZaloPayAccountNumber())
+                + "-" + template
+                + ".png";
+
+        return base
+                + "?amount=" + amount
+                + "&addInfo=" + enc(description)
+                + "&accountName=" + enc(getZaloPayAccountName());
+    }
+
+    static String buildVietQrPayload(String bankBin, String accountNumber, long amount, String description, String accountName) {
+        String bin = normalizeVietQrBankBin(bankBin);
+        String account = accountNumber == null ? "" : accountNumber.trim();
+        if (!bin.matches("\\d{6}") || account.isBlank() || amount <= 0L) return "";
+
+        String accountInfo = vietQrField("00", bin) + vietQrField("01", account);
+        String merchantAccount = vietQrField("00", "A000000727")
+                + vietQrField("01", accountInfo)
+                + vietQrField("02", "QRIBFTTA");
+        String additionalData = vietQrField("08", normalizeVietQrText(description, 25));
+        String payload = vietQrField("00", "01")
+                + vietQrField("01", "12")
+                + vietQrField("38", merchantAccount)
+                + vietQrField("52", "0000")
+                + vietQrField("53", "704")
+                + vietQrField("54", String.valueOf(amount))
+                + vietQrField("58", "VN")
+                + vietQrField("59", normalizeVietQrText(accountName, 25))
+                + vietQrField("60", "HANOI")
+                + vietQrField("62", additionalData)
+                + "6304";
+        return payload + String.format(Locale.ROOT, "%04X", crc16Ccitt(payload));
+    }
+
+    private static String normalizeVietQrBankBin(String bank) {
+        if (bank == null) return "";
+        String value = bank.trim();
+        if (value.matches("\\d{6}")) return value;
+        return switch (value.replaceAll("[^A-Za-z0-9]", "").toUpperCase(Locale.ROOT)) {
+            case "MB", "MBBANK" -> "970422";
+            case "VCB", "VIETCOMBANK" -> "970436";
+            case "CTG", "VIETINBANK" -> "970415";
+            case "BIDV" -> "970418";
+            case "AGRIBANK", "VBA" -> "970405";
+            case "TCB", "TECHCOMBANK" -> "970407";
+            case "VPB", "VPBANK" -> "970432";
+            case "TPB", "TPBANK" -> "970423";
+            default -> "";
+        };
+    }
+
+    private static String vietQrField(String id, String value) {
+        if (value.length() > 99) throw new IllegalArgumentException("VietQR field exceeds 99 characters: " + id);
+        return id + String.format(Locale.ROOT, "%02d", value.length()) + value;
+    }
+
+    private static String normalizeVietQrText(String value, int maxLength) {
+        if (value == null || value.isBlank()) return "";
+        String normalized = Normalizer.normalize(value, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .toUpperCase(Locale.ROOT)
+                .replaceAll("[^A-Z0-9 ]", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        return normalized.length() <= maxLength ? normalized : normalized.substring(0, maxLength).trim();
+    }
+
+    private static int crc16Ccitt(String value) {
+        int crc = 0xFFFF;
+        for (byte current : value.getBytes(StandardCharsets.US_ASCII)) {
+            crc ^= (current & 0xFF) << 8;
+            for (int bit = 0; bit < 8; bit++) {
+                crc = (crc & 0x8000) != 0 ? (crc << 1) ^ 0x1021 : crc << 1;
+                crc &= 0xFFFF;
+            }
+        }
+        return crc;
+    }
+
     private String buildQrImageUrl(String qrContentOrUrl) {
         String value = qrContentOrUrl == null ? "" : qrContentOrUrl.trim();
         if (value.isBlank()) return "";
@@ -885,7 +1113,9 @@ public class BankPaymentManager {
 
     private String getProvider() {
         String provider = plugin.getBankProviderName();
-        return PROVIDER_SEPAY.equals(provider) ? PROVIDER_SEPAY : PROVIDER_PAYOS;
+        if (PROVIDER_ZALOPAY.equals(provider)) return PROVIDER_ZALOPAY;
+        if (PROVIDER_SEPAY.equals(provider)) return PROVIDER_SEPAY;
+        return PROVIDER_PAYOS;
     }
 
     private String getPayOSClientId() { return plugin.config().getString("payos.client-id", ""); }
@@ -907,6 +1137,33 @@ public class BankPaymentManager {
                 && !getSePayBankCode().isBlank()
                 && !getSePayAccountNumber().isBlank()
                 && !getSePayAccountName().isBlank();
+    }
+
+    private String getZaloPayCookie() {
+        String value = plugin.config().getString("zalopay.cookie", "");
+        return normalizeZaloPayCookie(value);
+    }
+
+    private String getZaloPayBankCode() { return plugin.config().getString("zalopay.bank-code", "BVBank"); }
+    private String getZaloPayBankName() { return plugin.config().getString("zalopay.bank-name", "Ngân hàng Bản Việt"); }
+    private String getZaloPayBankBin() { return plugin.config().getString("zalopay.bank-bin", "970454"); }
+    private String getZaloPayAccountNumber() { return plugin.config().getString("zalopay.account-number", ""); }
+    private String getZaloPayAccountName() {
+        String value = plugin.config().getString("zalopay.account-name", "");
+        return value.replaceFirst("(?i)^ZALOPAY_", "").trim();
+    }
+
+    private String getZaloPayUserAgent() {
+        return plugin.config().getString("zalopay.user-agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+    }
+
+    private boolean hasZaloPayCredentials() {
+        return !getZaloPayCookie().isBlank()
+                && !getZaloPayBankCode().isBlank()
+                && !getZaloPayBankBin().isBlank()
+                && !getZaloPayAccountNumber().isBlank()
+                && !getZaloPayAccountName().isBlank();
     }
 
     private String getJsonString(JsonObject object, String key, String fallback) {
@@ -931,6 +1188,47 @@ public class BankPaymentManager {
         if (value == null) return "";
         String ascii = Normalizer.normalize(value, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
         return ascii.replaceAll("[^a-zA-Z0-9]", "").toUpperCase(Locale.ROOT);
+    }
+
+    public static String normalizeZaloPayCookie(String rawCookie) {
+        if (rawCookie == null) return "";
+
+        String cleaned = rawCookie.trim();
+        if (cleaned.isBlank()) return "";
+        cleaned = cleaned.replaceFirst("(?i)^cookie\\s*:\\s*", "");
+        cleaned = cleaned.replace("\\u003d", "=");
+        cleaned = cleaned.replace("\\u003a", ":");
+        cleaned = cleaned.replace("\\n", "; ");
+        cleaned = cleaned.replace("\\r", "; ");
+        cleaned = cleaned.replace("; ", ";").replace(" ; ", ";");
+        cleaned = cleaned.replace(",", ";");
+
+        java.util.Map<String, String> ordered = new java.util.LinkedHashMap<>();
+        for (String entry : cleaned.split(";")) {
+            String pair = entry == null ? "" : entry.trim();
+            if (pair.isBlank()) continue;
+            pair = pair.replaceAll("^[\"']|[\"']$", "");
+            int index = pair.indexOf('=');
+            if (index <= 0) continue;
+            String key = pair.substring(0, index).trim();
+            String value = pair.substring(index + 1).trim();
+            if (key.isBlank() || value.isBlank()) continue;
+            try {
+                value = java.net.URLDecoder.decode(value, StandardCharsets.UTF_8);
+            } catch (Exception ignored) {
+                // Keep the raw value when it is already plain text.
+            }
+            ordered.put(key, value);
+        }
+
+        StringBuilder builder = new StringBuilder();
+        for (Map.Entry<String, String> entry : ordered.entrySet()) {
+            if (builder.length() > 0) {
+                builder.append("; ");
+            }
+            builder.append(entry.getKey()).append("=").append(entry.getValue());
+        }
+        return builder.toString();
     }
 
     private String sanitizePayerName(String value) {

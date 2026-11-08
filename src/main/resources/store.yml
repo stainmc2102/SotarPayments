@@ -58,6 +58,8 @@ settings:
 
   # Trạng thái hiển thị của bot.
   activity: "AUTO BUY | SotarPayments"
+  accent-color: 0
+  footer: ""
 
   storefront-embed:
     title: "🛒 AUTO BUY | SotarStore"
@@ -67,26 +69,49 @@ settings:
       - "Nếu người chơi chưa vào máy chủ, đơn sẽ được treo và tự giao lại khi người chơi online."
       - "Sau khi giao hàng, bạn có thể đánh giá đơn từ 1 đến 5 sao."
       - "Chọn mặt hàng bên dưới để bắt đầu."
-    color: 5814783
+    description-text: ""
     footer: "SotarPayments Auto Buy"
     select-placeholder: "Chọn mặt hàng bạn muốn mua..."
 
   order-embed:
     title: "🧾 Đơn hàng #{order_id}"
-    color: 65280
+    description: "Quét mã QR bên dưới hoặc chuyển khoản theo thông tin. Bot sẽ tự kiểm tra thanh toán và chỉ giao hàng khi người chơi đang online trong máy chủ."
     footer: "Vui lòng chuyển đúng số tiền và đúng nội dung."
 
+  delivery-embed:
+    title: "🔄 Đang kiểm tra và giao đơn #{order_id}"
+    description: "Hệ thống đang kiểm tra người chơi {player} trong máy chủ và chạy lệnh giao hàng. Vui lòng chờ trong giây lát."
+    footer: ""
+
   success-embed:
-    title: "✅ Đơn hàng đã giao"
-    color: 65280
+    title: "✅ Đơn hàng đã giao #{order_id}"
+    description: "Đơn hàng đã thanh toán và giao thành công. {rating}"
+    footer: ""
 
   waiting-embed:
-    title: "⏳ Đơn hàng đang treo"
-    color: 15844367
+    title: "⏳ Đơn hàng đang treo #{order_id}"
+    description: "Thanh toán đã thành công nhưng người chơi {player} chưa online trong cụm máy chủ.\n\nVui lòng vào đúng máy chủ bằng tên nhân vật này. Hệ thống sẽ tự thử giao lại khi thấy người chơi online; bạn cũng có thể nhấn **Chạy lại đơn** để kiểm tra ngay."
+    footer: ""
 
   error-embed:
-    title: "⚠️ Đơn hàng cần staff xử lý"
-    color: 15158332
+    title: "⚠️ Đơn hàng #{order_id} cần staff xử lý"
+    description: "{reason}"
+    footer: ""
+
+  canceled-embed:
+    title: "Đơn hàng #{order_id} đã hủy"
+    description: "Bạn đã hủy đơn hàng này. Nếu đã chuyển khoản, vui lòng liên hệ staff để được đối soát."
+    footer: ""
+
+  expired-embed:
+    title: "Đơn hàng #{order_id} đã hết hạn"
+    description: "Hệ thống chưa ghi nhận thanh toán trong thời gian quy định."
+    footer: ""
+
+  admin-order-embed:
+    title: "🔎 Kiểm tra đơn #{order_id}"
+    description: "{status}"
+    footer: ""
 
 # =============================================================
 # Danh sách mặt hàng Auto Buy

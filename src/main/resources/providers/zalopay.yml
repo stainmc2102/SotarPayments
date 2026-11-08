@@ -1,0 +1,11 @@
+# ZaloPay provider
+zalopay:
+  cookie: "" # Lấy cookie zalopay dạng header strings
+  bank-code: "BVBank" # Không được thay đổi
+  bank-name: "Ngân hàng Bản Việt" # Không được thay đổi
+  bank-bin: "970454" # Không được thay đổi
+  account-number: ""  # Số tài khoản ngân hàng nhận tiền ví dụ: 99ZP26233M67740699
+  account-name: "" # Tên chủ tài khoản ngân hàng nhận tiền ví dụ: ZALOPAY_DAM NGUYEN SINH THANH
+  payment-format: "{playername} THANH TOAN {ordercode}"
+  transaction-lookup-limit: 20
+  user-agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"

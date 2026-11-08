@@ -1,7 +1,7 @@
 # =============================================================
-# SotarPayments v1.4.3 - CẤU HÌNH CHUNG
-# Tác giả: DuyDuong | Discord: lz.dy.dg | Gmail: dduong19208@gmail.com
-# Discord Support: https://dsc.gg/sotarpayments
+# SotarPayments v1.4.4 - CẤU HÌNH CHUNG
+# Tác giả: Stain | Discord: @stainmc2102_ | Gmail: contact.stainmc2102@gmail.com
+# Discord Support: https://discord.gg/sotarstudio
 # =============================================================
 # Cấu hình đã được chia nhỏ để dễ quản lý:
 # - database.yml                  Cơ sở dữ liệu
@@ -27,7 +27,7 @@ support:
 # =============================================================
 # CHỌN PROVIDER - CHỈ CẦN SỬA TẠI ĐÂY
 # =============================================================
-# bank:    sepay | payos
+# bank:    sepay | payos | zalopay
 # card:    gachthefast | card2k | thesieure
 # economy: command | auto | playerpoints | vault | fancyeco
 #

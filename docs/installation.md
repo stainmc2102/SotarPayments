@@ -22,7 +22,7 @@
    mvn -B clean package
   ```
 
-  File jar hoàn chỉnh nằm tại `target/SotarPayments-1.4.3.jar` (đã đóng gói sẵn toàn bộ thư viện cần thiết, không cần tải thêm gì khác).
+   File jar hoàn chỉnh nằm tại `target/SotarPayments-1.4.4.jar` (đã đóng gói sẵn toàn bộ thư viện cần thiết, không cần tải thêm gì khác).
 
 ## 3. Cài vào máy chủ
 
